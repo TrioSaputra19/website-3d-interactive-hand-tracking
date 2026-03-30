@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HAND·TRACK 3D</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --cyan: #00f5ff;
+    --magenta: #ff006e;
+    --yellow: #ffbe0b;
+    --dark: #020408;
+    --mid: #050d15;
+    --grid: rgba(0,245,255,0.06);
+    --glow: 0 0 20px rgba(0,245,255,0.6), 0 0 40px rgba(0,245,255,0.3);
+    --glow-mg: 0 0 20px rgba(255,0,110,0.6), 0 0 40px rgba(255,0,110,0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--dark);
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--cyan);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    cursor: none;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 60px 60px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Scan line effect */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+    animation: scanline 8s linear infinite;
+  }
+
+  @keyframes scanline {
+    0% { background-position: 0 0; }
+    100% { background-position: 0 100vh; }
+  }
+
+  #three-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+  }
+
+  #video-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 20;
+    border: 1px solid var(--cyan);
+    box-shadow: var(--glow);
+    border-radius: 4px;
+    overflow: hidden;
+    width: 240px;
+    height: 180px;
+    opacity: 0.85;
+  }
+
+  #video-container::before {
+    content: '● LIVE CAM';
+    position: absolute;
+    top: 6px; left: 8px;
+    font-size: 9px;
+    color: var(--magenta);
+    letter-spacing: 2px;
+    z-index: 2;
+    text-shadow: var(--glow-mg);
+  }
+
+  #webcam {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    display: block;
+    filter: brightness(0.8) contrast(1.1);
+  }
+
+  #landmark-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    transform: scaleX(-1);
+  }
+
+  /* HUD */
+  #hud {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .hud-corner {
+    position: absolute;
+    width: 60px; height: 60px;
+  }
+  .hud-corner::before, .hud-corner::after {
+    content: '';
+    position: absolute;
+    background: var(--cyan);
+    box-shadow: var(--glow);
+  }
+  .hud-corner::before { width: 2px; height: 30px; }
+  .hud-corner::after { width: 30px; height: 2px; }
+
+  .hud-tl { top: 20px; left: 20px; }
+  .hud-tl::before { top: 0; left: 0; }
+  .hud-tl::after { top: 0; left: 0; }
+
+  .hud-tr { top: 20px; right: 20px; }
+  .hud-tr::before { top: 0; right: 0; }
+  .hud-tr::after { top: 0; right: 0; }
+
+  .hud-bl { bottom: 20px; left: 20px; }
+  .hud-bl::before { bottom: 0; left: 0; }
+  .hud-bl::after { bottom: 0; left: 0; }
+
+  .hud-br { bottom: 20px; right: 280px; }
+  .hud-br::before { bottom: 0; right: 0; }
+  .hud-br::after { bottom: 0; right: 0; }
+
+  #title-block {
+    position: absolute;
+    top: 28px; left: 80px;
+    font-family: 'Orbitron', sans-serif;
+  }
+  #title-block h1 {
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: 6px;
+    color: var(--cyan);
+    text-shadow: var(--glow);
+    line-height: 1;
+  }
+  #title-block p {
+    font-size: 9px;
+    letter-spacing: 4px;
+    color: rgba(0,245,255,0.5);
+    margin-top: 4px;
+  }
+
+  #status-panel {
+    position: absolute;
+    top: 28px; right: 28px;
+    text-align: right;
+    font-size: 10px;
+    letter-spacing: 2px;
+    line-height: 2;
+  }
+  .status-item { color: rgba(0,245,255,0.5); }
+  .status-val {
+    color: var(--cyan);
+    text-shadow: var(--glow);
+    margin-left: 8px;
+  }
+  .status-val.active { color: #39ff14; text-shadow: 0 0 10px #39ff14; }
+  .status-val.inactive { color: var(--magenta); text-shadow: var(--glow-mg); }
+
+  #gesture-display {
+    position: absolute;
+    bottom: 220px; right: 20px;
+    text-align: right;
+  }
+  #gesture-name {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--yellow);
+    text-shadow: 0 0 20px rgba(255,190,11,0.8);
+    letter-spacing: 4px;
+    transition: all 0.3s;
+    min-height: 40px;
+  }
+  #gesture-desc {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: rgba(255,190,11,0.5);
+    margin-top: 4px;
+  }
+
+  #data-stream {
+    position: absolute;
+    bottom: 30px; left: 28px;
+    font-size: 9px;
+    line-height: 1.8;
+    color: rgba(0,245,255,0.35);
+    letter-spacing: 1px;
+    max-width: 280px;
+  }
+  #data-stream span { color: rgba(0,245,255,0.7); }
+
+  /* Custom cursor */
+  #cursor {
+    position: fixed;
+    width: 20px; height: 20px;
+    border: 1px solid var(--cyan);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9999;
+    transform: translate(-50%, -50%);
+    transition: width 0.15s, height 0.15s;
+    box-shadow: var(--glow);
+  }
+  #cursor::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px; height: 3px;
+    background: var(--cyan);
+    border-radius: 50%;
+    box-shadow: var(--glow);
+  }
+
+  /* Loading screen */
+  #loading {
+    position: fixed;
+    inset: 0;
+    background: var(--dark);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    transition: opacity 0.8s;
+  }
+  #loading h2 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: 10px;
+    color: var(--cyan);
+    text-shadow: var(--glow);
+  }
+  .load-bar-wrap {
+    width: 300px;
+    height: 2px;
+    background: rgba(0,245,255,0.1);
+    position: relative;
+    overflow: hidden;
+  }
+  .load-bar {
+    height: 100%;
+    background: var(--cyan);
+    box-shadow: var(--glow);
+    animation: load 2s ease forwards;
+  }
+  @keyframes load { from { width: 0; } to { width: 100%; } }
+  .load-text {
+    font-size: 10px;
+    letter-spacing: 4px;
+    color: rgba(0,245,255,0.5);
+    animation: blink 1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #start-btn {
+    display: none;
+    padding: 14px 48px;
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    font-family: 'Orbitron', sans-serif;
+    font-size: 14px;
+    letter-spacing: 6px;
+    cursor: pointer;
+    box-shadow: var(--glow);
+    transition: all 0.2s;
+    pointer-events: all;
+  }
+  #start-btn:hover {
+    background: rgba(0,245,255,0.1);
+    box-shadow: var(--glow), inset 0 0 20px rgba(0,245,255,0.1);
+  }
+
+  #instructions {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    transition: opacity 0.5s;
+  }
+  #instructions p {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    letter-spacing: 4px;
+    color: rgba(0,245,255,0.3);
+    margin: 8px 0;
+  }
+  #instructions.hidden { opacity: 0; }
+
+  .pulse-ring {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 120px; height: 120px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,245,255,0.3);
+    animation: pulse-out 2s ease-out infinite;
+  }
+  .pulse-ring:nth-child(2) { animation-delay: 0.6s; }
+  .pulse-ring:nth-child(3) { animation-delay: 1.2s; }
+
+  @keyframes pulse-out {
+    0% { transform: translate(-50%,-50%) scale(0.5); opacity: 0.8; }
+    100% { transform: translate(-50%,-50%) scale(2.5); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <h2>HAND·TRACK</h2>
+  <div class="load-bar-wrap"><div class="load-bar"></div></div>
+  <p class="load-text">INITIALIZING NEURAL SYSTEMS...</p>
+  <button id="start-btn" onclick="startApp()">ACTIVATE TRACKING</button>
+</div>
+
+<canvas id="three-canvas"></canvas>
+
+<div id="video-container">
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="landmark-canvas"></canvas>
+</div>
+
+<div id="hud">
+  <div class="hud-corner hud-tl"></div>
+  <div class="hud-corner hud-tr"></div>
+  <div class="hud-corner hud-bl"></div>
+  <div class="hud-corner hud-br"></div>
+
+  <div id="title-block">
+    <h1>HAND·TRACK</h1>
+    <p>3D NEURAL INTERFACE v2.4.1</p>
+  </div>
+
+  <div id="status-panel">
+    <div class="status-item">TRACKING <span class="status-val inactive" id="track-status">OFFLINE</span></div>
+    <div class="status-item">HANDS <span class="status-val" id="hand-count">0</span></div>
+    <div class="status-item">FPS <span class="status-val" id="fps-counter">--</span></div>
+    <div class="status-item">LANDMARKS <span class="status-val" id="lm-count">0</span></div>
+  </div>
+
+  <div id="gesture-display">
+    <div id="gesture-name"></div>
+    <div id="gesture-desc">GESTURE DETECTED</div>
+  </div>
+
+  <div id="instructions">
+    <div class="pulse-ring"></div>
+    <div class="pulse-ring"></div>
+    <div class="pulse-ring"></div>
+    <p>SHOW YOUR HAND</p>
+    <p>TO THE CAMERA</p>
+  </div>
+
+  <div id="data-stream">
+    <div>SYS &nbsp;→ <span id="d1">READY</span></div>
+    <div>CAM &nbsp;→ <span id="d2">ACTIVE</span></div>
+    <div>NET &nbsp;→ <span id="d3">MEDIAPIPE</span></div>
+    <div>MODE → <span id="d4">TRACKING</span></div>
+    <div>WRIST → <span id="d5">--</span></div>
+  </div>
+</div>
+
+<div id="cursor"></div>
+
+<!-- Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<script>
+// ─── CURSOR ───────────────────────────────────────────
+const cursor = document.getElementById('cursor');
+document.addEventListener('mousemove', e => {
+  cursor.style.left = e.clientX + 'px';
+  cursor.style.top = e.clientY + 'px';
+});
+
+// ─── LOADING ──────────────────────────────────────────
+setTimeout(() => {
+  document.querySelector('.load-text').textContent = 'SYSTEMS ONLINE — READY';
+  document.getElementById('start-btn').style.display = 'block';
+}, 2200);
+
+function startApp() {
+  const loading = document.getElementById('loading');
+  loading.style.opacity = '0';
+  setTimeout(() => { loading.style.display = 'none'; }, 800);
+  initCamera();
+}
+
+// ─── THREE.JS SCENE ───────────────────────────────────
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(0, 0, 8);
+
+// Lights
+const ambLight = new THREE.AmbientLight(0x001122, 0.8);
+scene.add(ambLight);
+const pointLight1 = new THREE.PointLight(0x00f5ff, 2, 30);
+pointLight1.position.set(5, 5, 5);
+scene.add(pointLight1);
+const pointLight2 = new THREE.PointLight(0xff006e, 1.5, 30);
+pointLight2.position.set(-5, -5, 3);
+scene.add(pointLight2);
+
+// ─── PARTICLE FIELD ───────────────────────────────────
+const particleCount = 2000;
+const particleGeo = new THREE.BufferGeometry();
+const positions = new Float32Array(particleCount * 3);
+const colors = new Float32Array(particleCount * 3);
+const sizes = new Float32Array(particleCount);
+
+for (let i = 0; i < particleCount; i++) {
+  positions[i*3]   = (Math.random()-0.5) * 40;
+  positions[i*3+1] = (Math.random()-0.5) * 40;
+  positions[i*3+2] = (Math.random()-0.5) * 40;
+  const t = Math.random();
+  colors[i*3]   = t < 0.5 ? 0 : 1;
+  colors[i*3+1] = t < 0.5 ? 0.96 : 0;
+  colors[i*3+2] = t < 0.5 ? 1 : 0.43;
+  sizes[i] = Math.random() * 2 + 0.5;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+particleGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+const particleMat = new THREE.PointsMaterial({
+  size: 0.06, vertexColors: true, transparent: true, opacity: 0.6,
+  sizeAttenuation: true
+});
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+// ─── HAND JOINT SPHERES ───────────────────────────────
+const JOINT_COUNT = 21;
+const jointSpheres = [];
+const boneMeshes = [];
+const jointMat = new THREE.MeshStandardMaterial({
+  color: 0x00f5ff, emissive: 0x006680, roughness: 0.2, metalness: 0.8
+});
+const tipMat = new THREE.MeshStandardMaterial({
+  color: 0xff006e, emissive: 0x660030, roughness: 0.1, metalness: 0.9
+});
+const palmMat = new THREE.MeshStandardMaterial({
+  color: 0xffbe0b, emissive: 0x664500, roughness: 0.3, metalness: 0.7
+});
+
+const TIPS = [4, 8, 12, 16, 20];
+const PALM = [0, 1, 2, 5, 9, 13, 17];
+
+for (let i = 0; i < JOINT_COUNT; i++) {
+  const radius = TIPS.includes(i) ? 0.10 : PALM.includes(i) ? 0.12 : 0.07;
+  const mat = TIPS.includes(i) ? tipMat : PALM.includes(i) ? palmMat : jointMat;
+  const geo = new THREE.SphereGeometry(radius, 12, 12);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.visible = false;
+  mesh.castShadow = true;
+  scene.add(mesh);
+  jointSpheres.push(mesh);
+}
+
+// Bone connections
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17],[0,5]
+];
+
+const boneMat = new THREE.MeshStandardMaterial({
+  color: 0x00f5ff, emissive: 0x002233,
+  roughness: 0.4, metalness: 0.6, transparent: true, opacity: 0.7
+});
+
+function createBone() {
+  const geo = new THREE.CylinderGeometry(0.025, 0.025, 1, 6);
+  return new THREE.Mesh(geo, boneMat.clone());
+}
+
+CONNECTIONS.forEach(() => {
+  const bone = createBone();
+  bone.visible = false;
+  scene.add(bone);
+  boneMeshes.push(bone);
+});
+
+// ─── ENERGY ORB ───────────────────────────────────────
+const orbGroup = new THREE.Group();
+scene.add(orbGroup);
+
+const orbCore = new THREE.Mesh(
+  new THREE.SphereGeometry(0.4, 32, 32),
+  new THREE.MeshStandardMaterial({
+    color: 0x00f5ff, emissive: 0x00aacc, roughness: 0.0, metalness: 1,
+    transparent: true, opacity: 0.9
+  })
+);
+orbGroup.add(orbCore);
+
+const orbShell = new THREE.Mesh(
+  new THREE.SphereGeometry(0.6, 16, 16),
+  new THREE.MeshStandardMaterial({
+    color: 0x00f5ff, wireframe: true,
+    transparent: true, opacity: 0.2
+  })
+);
+orbGroup.add(orbShell);
+
+const orbRing1 = new THREE.Mesh(
+  new THREE.TorusGeometry(0.8, 0.02, 8, 64),
+  new THREE.MeshStandardMaterial({ color: 0xff006e, emissive: 0x660030, roughness: 0.1 })
+);
+orbGroup.add(orbRing1);
+
+const orbRing2 = new THREE.Mesh(
+  new THREE.TorusGeometry(1.0, 0.015, 8, 64),
+  new THREE.MeshStandardMaterial({ color: 0xffbe0b, emissive: 0x664400, roughness: 0.1 })
+);
+orbRing2.rotation.x = Math.PI / 2;
+orbGroup.add(orbRing2);
+
+orbGroup.position.set(0, 0, 0);
+
+// ─── FLOATING SHAPES ──────────────────────────────────
+const floaters = [];
+const floaterGeos = [
+  new THREE.OctahedronGeometry(0.3),
+  new THREE.TetrahedronGeometry(0.25),
+  new THREE.IcosahedronGeometry(0.2),
+];
+const floaterMat = new THREE.MeshStandardMaterial({
+  color: 0x00f5ff, wireframe: true, transparent: true, opacity: 0.5
+});
+
+for (let i = 0; i < 8; i++) {
+  const mesh = new THREE.Mesh(
+    floaterGeos[i % floaterGeos.length],
+    floaterMat.clone()
+  );
+  mesh.position.set(
+    (Math.random()-0.5)*8,
+    (Math.random()-0.5)*5,
+    (Math.random()-0.5)*3
+  );
+  mesh.userData = {
+    rotSpeed: new THREE.Vector3(Math.random()*0.02, Math.random()*0.02, Math.random()*0.02),
+    floatSpeed: Math.random()*0.01 + 0.005,
+    floatOffset: Math.random()*Math.PI*2,
+    baseY: mesh.position.y
+  };
+  scene.add(mesh);
+  floaters.push(mesh);
+}
+
+// ─── COORDINATE HELPERS ───────────────────────────────
+function lmTo3D(lm, z = 0) {
+  const x = (0.5 - lm.x) * 10;
+  const y = (0.5 - lm.y) * 6;
+  return new THREE.Vector3(x, y, z + lm.z * -3);
+}
+
+function updateBone(mesh, a, b) {
+  const dir = b.clone().sub(a);
+  const len = dir.length();
+  if (len < 0.001) return;
+  mesh.scale.y = len;
+  mesh.position.copy(a).add(b).multiplyScalar(0.5);
+  const axis = new THREE.Vector3(0, 1, 0);
+  mesh.quaternion.setFromUnitVectors(axis, dir.normalize());
+}
+
+// ─── GESTURE DETECTION ────────────────────────────────
+function detectGesture(lm) {
+  const fingerTips = [8, 12, 16, 20];
+  const fingerMids = [6, 10, 14, 18];
+
+  const extended = fingerTips.map((tip, i) => {
+    const mid = fingerMids[i];
+    return lm[tip].y < lm[mid].y;
+  });
+
+  const thumbOut = lm[4].x < lm[3].x;
+  const allOpen = extended.every(e => e);
+  const allClosed = extended.every(e => !e);
+  const indexOnly = extended[0] && !extended[1] && !extended[2] && !extended[3];
+  const twoFingers = extended[0] && extended[1] && !extended[2] && !extended[3];
+  const threeFingers = extended[0] && extended[1] && extended[2] && !extended[3];
+  const pinch = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) < 0.06;
+
+  if (pinch && !allOpen) return { name: 'PINCH', desc: 'INDEX+THUMB CONTACT', color: '#ff006e' };
+  if (allOpen && thumbOut) return { name: 'OPEN PALM', desc: 'ALL FINGERS EXTENDED', color: '#00f5ff' };
+  if (allClosed) return { name: 'FIST', desc: 'POWER GESTURE', color: '#ff006e' };
+  if (indexOnly) return { name: 'POINT', desc: 'INDEX EXTENDED', color: '#ffbe0b' };
+  if (twoFingers) return { name: 'PEACE', desc: 'VICTORY SIGN', color: '#39ff14' };
+  if (threeFingers) return { name: 'THREE', desc: 'THREE FINGERS', color: '#ffbe0b' };
+  return { name: 'GESTURE', desc: 'HAND DETECTED', color: '#00f5ff' };
+}
+
+// ─── HAND DATA STATE ──────────────────────────────────
+let handLandmarks = null;
+let handDetected = false;
+let gestureTimeout = null;
+const targetOrbPos = new THREE.Vector3();
+const currentOrbPos = new THREE.Vector3();
+
+// ─── MEDIAPIPE HANDS ──────────────────────────────────
+const videoEl = document.getElementById('webcam');
+const lmCanvas = document.getElementById('landmark-canvas');
+const lmCtx = lmCanvas.getContext('2d');
+
+function initCamera() {
+  const hands = new Hands({
+    locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.6
+  });
+  hands.onResults(onResults);
+
+  const cam = new Camera(videoEl, {
+    onFrame: async () => { await hands.send({ image: videoEl }); },
+    width: 640, height: 480
+  });
+  cam.start();
+
+  document.getElementById('track-status').textContent = 'ONLINE';
+  document.getElementById('track-status').className = 'status-val active';
+}
+
+function onResults(results) {
+  // Draw landmarks on mini canvas
+  lmCanvas.width = lmCanvas.offsetWidth;
+  lmCanvas.height = lmCanvas.offsetHeight;
+  lmCtx.clearRect(0, 0, lmCanvas.width, lmCanvas.height);
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    handLandmarks = results.multiHandLandmarks[0];
+    handDetected = true;
+    document.getElementById('hand-count').textContent = results.multiHandLandmarks.length;
+    document.getElementById('lm-count').textContent = handLandmarks.length;
+    document.getElementById('instructions').classList.add('hidden');
+
+    // Draw on mini cam
+    for (const landmarks of results.multiHandLandmarks) {
+      drawConnectors(lmCtx, landmarks, HAND_CONNECTIONS, { color: '#00f5ff44', lineWidth: 1 });
+      drawLandmarks(lmCtx, landmarks, { color: '#ff006e', lineWidth: 1, radius: 2 });
+    }
+
+    // Gesture
+    const g = detectGesture(handLandmarks);
+    const gEl = document.getElementById('gesture-name');
+    gEl.textContent = g.name;
+    gEl.style.color = g.color;
+    gEl.style.textShadow = `0 0 20px ${g.color}`;
+    document.getElementById('gesture-desc').textContent = g.desc;
+
+    // Wrist data
+    const w = handLandmarks[0];
+    document.getElementById('d5').textContent = `${(w.x*100).toFixed(1)} ${(w.y*100).toFixed(1)}`;
+
+    // Update orb target to wrist position
+    const wristPos = lmTo3D(w, 1);
+    targetOrbPos.copy(wristPos);
+
+    clearTimeout(gestureTimeout);
+    gestureTimeout = setTimeout(() => {
+      document.getElementById('gesture-name').textContent = '';
+    }, 1500);
+  } else {
+    handLandmarks = null;
+    handDetected = false;
+    document.getElementById('hand-count').textContent = '0';
+    document.getElementById('lm-count').textContent = '0';
+    document.getElementById('instructions').classList.remove('hidden');
+    document.getElementById('gesture-name').textContent = '';
+  }
+}
+
+// ─── ANIMATION LOOP ───────────────────────────────────
+let lastTime = performance.now();
+let frameCount = 0;
+let fpsTime = 0;
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  const now = performance.now();
+  const delta = now - lastTime;
+  lastTime = now;
+
+  frameCount++;
+  fpsTime += delta;
+  if (fpsTime > 500) {
+    document.getElementById('fps-counter').textContent = Math.round(frameCount / (fpsTime/1000));
+    frameCount = 0; fpsTime = 0;
+  }
+
+  // Particles drift
+  particles.rotation.y += 0.0003;
+  particles.rotation.x += 0.0001;
+
+  // Floaters
+  floaters.forEach(f => {
+    f.rotation.x += f.userData.rotSpeed.x;
+    f.rotation.y += f.userData.rotSpeed.y;
+    f.position.y = f.userData.baseY + Math.sin(t * f.userData.floatSpeed * 60 + f.userData.floatOffset) * 0.3;
+  });
+
+  // Orb animation
+  orbGroup.rotation.y += 0.012;
+  orbRing1.rotation.z += 0.02;
+  orbRing2.rotation.x += 0.015;
+  orbShell.rotation.y -= 0.008;
+  orbShell.rotation.x += 0.005;
+
+  const orbScale = 1 + Math.sin(t * 2) * 0.05;
+  orbCore.scale.setScalar(orbScale);
+
+  // Orb follows hand
+  currentOrbPos.lerp(targetOrbPos, handDetected ? 0.1 : 0.02);
+  if (!handDetected) {
+    targetOrbPos.set(Math.sin(t * 0.4) * 2, Math.cos(t * 0.3) * 1.5, 0);
+  }
+  orbGroup.position.copy(currentOrbPos);
+
+  // Update joint spheres
+  if (handLandmarks) {
+    for (let i = 0; i < JOINT_COUNT; i++) {
+      const pos = lmTo3D(handLandmarks[i]);
+      jointSpheres[i].position.copy(pos);
+      jointSpheres[i].visible = true;
+
+      // Pulse effect on tips
+      if (TIPS.includes(i)) {
+        const s = 1 + Math.sin(t * 5 + i) * 0.2;
+        jointSpheres[i].scale.setScalar(s);
+      }
+    }
+
+    CONNECTIONS.forEach(([a, b], idx) => {
+      const pA = lmTo3D(handLandmarks[a]);
+      const pB = lmTo3D(handLandmarks[b]);
+      updateBone(boneMeshes[idx], pA, pB);
+      boneMeshes[idx].visible = true;
+    });
+
+    // Attract floaters toward palm
+    const palmPos = lmTo3D(handLandmarks[0]);
+    floaters.forEach(f => {
+      const dist = f.position.distanceTo(palmPos);
+      if (dist < 3) {
+        const pull = palmPos.clone().sub(f.position).normalize().multiplyScalar(0.04);
+        f.position.add(pull);
+      }
+    });
+  } else {
+    jointSpheres.forEach(s => s.visible = false);
+    boneMeshes.forEach(b => b.visible = false);
+  }
+
+  // Camera subtle movement
+  camera.position.x += (Math.sin(t * 0.2) * 0.3 - camera.position.x) * 0.01;
+  camera.position.y += (Math.cos(t * 0.15) * 0.2 - camera.position.y) * 0.01;
+  camera.lookAt(0, 0, 0);
+
+  // Point light follow orb
+  pointLight1.position.copy(orbGroup.position).add(new THREE.Vector3(2, 2, 2));
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
